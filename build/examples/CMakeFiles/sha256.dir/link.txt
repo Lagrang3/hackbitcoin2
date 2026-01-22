@@ -1,1 +1,0 @@
-/usr/bin/c++ -O2 -g -DNDEBUG CMakeFiles/sha256.dir/sha256.cpp.o -o sha256  -Wl,-rpath,/app/build/src ../src/libbitcoin.so 

@@ -1,1 +1,0 @@
-/usr/bin/c++ -O2 -g -DNDEBUG CMakeFiles/ripemd.dir/ripemd.cpp.o -o ripemd  -Wl,-rpath,/app/build/src ../src/libbitcoin.so 

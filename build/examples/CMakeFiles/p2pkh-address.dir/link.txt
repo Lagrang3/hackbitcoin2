@@ -1,1 +1,0 @@
-/usr/bin/c++ -O2 -g -DNDEBUG CMakeFiles/p2pkh-address.dir/p2pkh-address.cpp.o -o p2pkh-address  -Wl,-rpath,/app/build/src:/app/build/src/secp256k1/src ../src/libbitcoin.so ../src/secp256k1/src/libsecp256k1.so.2.1.2 
