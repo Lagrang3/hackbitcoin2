@@ -1,0 +1,1 @@
+/usr/bin/c++ -O2 -g -DNDEBUG CMakeFiles/ecc.dir/ecc.cpp.o -o ecc  -Wl,-rpath,/app/build/src:/app/build/src/secp256k1/src ../src/libbitcoin.so ../src/secp256k1/src/libsecp256k1.so.2.1.2 

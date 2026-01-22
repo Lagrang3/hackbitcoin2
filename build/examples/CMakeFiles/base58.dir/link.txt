@@ -1,0 +1,1 @@
+/usr/bin/c++ -O2 -g -DNDEBUG CMakeFiles/base58.dir/base58.cpp.o -o base58  -Wl,-rpath,/app/build/src ../src/libbitcoin.so 

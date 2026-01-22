@@ -20,6 +20,9 @@ WORKDIR /app
 # Copy project files
 COPY . .
 
+# Create solutions directory
+RUN mkdir -p solutions
+
 # Create build directory and build the project
 RUN cmake -B build -S . && cmake --build build
 

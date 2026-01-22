@@ -1,0 +1,1 @@
+/usr/bin/cc -O2 -g  CMakeFiles/bench.dir/bench.c.o -o bench  -Wl,-rpath,/app/build/src/secp256k1/src libsecp256k1.so.2.1.2 

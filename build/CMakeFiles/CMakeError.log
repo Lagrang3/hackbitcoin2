@@ -1,0 +1,30 @@
+Performing C SOURCE FILE Test C_SUPPORTS__WCONDITIONAL_UNINITIALIZED failed with the following output:
+Change Dir: /app/build/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/usr/bin/gmake -f Makefile cmTC_ad843/fast && /usr/bin/gmake  -f CMakeFiles/cmTC_ad843.dir/build.make CMakeFiles/cmTC_ad843.dir/build
+gmake[1]: Entering directory '/app/build/CMakeFiles/CMakeTmp'
+Building C object CMakeFiles/cmTC_ad843.dir/src.c.o
+/usr/bin/cc -DC_SUPPORTS__WCONDITIONAL_UNINITIALIZED  -Werror   -Wconditional-uninitialized -std=c90 -o CMakeFiles/cmTC_ad843.dir/src.c.o -c /app/build/CMakeFiles/CMakeTmp/src.c
+cc: error: unrecognized command-line option '-Wconditional-uninitialized'; did you mean '-Wno-uninitialized'?
+gmake[1]: *** [CMakeFiles/cmTC_ad843.dir/build.make:78: CMakeFiles/cmTC_ad843.dir/src.c.o] Error 1
+gmake[1]: Leaving directory '/app/build/CMakeFiles/CMakeTmp'
+gmake: *** [Makefile:127: cmTC_ad843/fast] Error 2
+
+
+Source file was:
+int main(void) { return 0; }
+Performing C SOURCE FILE Test C_SUPPORTS__WRESERVED_IDENTIFIER failed with the following output:
+Change Dir: /app/build/CMakeFiles/CMakeTmp
+
+Run Build Command(s):/usr/bin/gmake -f Makefile cmTC_b5546/fast && /usr/bin/gmake  -f CMakeFiles/cmTC_b5546.dir/build.make CMakeFiles/cmTC_b5546.dir/build
+gmake[1]: Entering directory '/app/build/CMakeFiles/CMakeTmp'
+Building C object CMakeFiles/cmTC_b5546.dir/src.c.o
+/usr/bin/cc -DC_SUPPORTS__WRESERVED_IDENTIFIER  -Werror   -Wreserved-identifier -std=c90 -o CMakeFiles/cmTC_b5546.dir/src.c.o -c /app/build/CMakeFiles/CMakeTmp/src.c
+cc: error: unrecognized command-line option '-Wreserved-identifier'; did you mean '-fextended-identifiers'?
+gmake[1]: *** [CMakeFiles/cmTC_b5546.dir/build.make:78: CMakeFiles/cmTC_b5546.dir/src.c.o] Error 1
+gmake[1]: Leaving directory '/app/build/CMakeFiles/CMakeTmp'
+gmake: *** [Makefile:127: cmTC_b5546/fast] Error 2
+
+
+Source file was:
+int main(void) { return 0; }
