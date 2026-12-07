@@ -125,7 +125,9 @@ auto read_puzzle(std::string fname) {
 
 void show_help() {
 	std::cerr << "Usage:"
-		  << " keyhunt num_puzze [num_threads]" << std::endl;
+		  << " keyhunt num_puzze [num_threads]\n"
+		  << "  num_puzze is a 0-based index: 0 selects puzzle #1, "
+		     "19 selects puzzle #20, ..." << std::endl;
 }
 
 std::mutex write_solution;
