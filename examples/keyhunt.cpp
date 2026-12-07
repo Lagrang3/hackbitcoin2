@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cassert>
+#include <cerrno>
 #include <cstdint>
 #include <ctime>
 #include <fstream>
@@ -21,6 +22,21 @@
 secp256k1_context *ctx;
 
 typedef uint256 seckey;
+
+// Fill buf with len bytes from the kernel CSPRNG, retrying short reads and
+// EINTR.  Returns false on failure.
+static bool fill_random(unsigned char *buf, size_t len) {
+	size_t done = 0;
+	while (done < len) {
+		ssize_t n = getrandom(buf + done, len - done, 0);
+		if (n < 0) {
+			if (errno == EINTR) continue;
+			return false;
+		}
+		done += static_cast<size_t>(n);
+	}
+	return true;
+}
 
 seckey seckey_from_num(std::uint64_t x) {
 	seckey k;
@@ -253,7 +269,10 @@ void solve(seckey mask, seckey kinit, std::vector<unsigned char> target_keyhash,
 int main(int argc, char *argv[]) {
 	// initialize cryptographic libraries
 	seckey randomize;
-	getrandom(randomize.data(), randomize.size(), 0);
+	if (!fill_random(randomize.data(), randomize.size())) {
+		std::cerr << "panic: getrandom failed" << std::endl;
+		return 1;
+	}
 
 	ctx = secp256k1_context_create(SECP256K1_CONTEXT_NONE);
 	if (!secp256k1_context_randomize(ctx, randomize.data())) {
@@ -308,7 +327,12 @@ int main(int argc, char *argv[]) {
 	std::vector<std::thread> t(num_threads);
 	for (int i = 0; i < num_threads; i++) {
 		seckey kinit;  // initial key is different for every thread
-		getrandom(kinit.data(), kinit.size(), 0);
+		if (!fill_random(kinit.data(), kinit.size())) {
+			std::cerr << "panic: getrandom failed" << std::endl;
+			solution_found.store(true, std::memory_order_relaxed);
+			for (int j = 0; j < i; j++) t[j].join();
+			return 1;
+		}
 		t[i] = std::thread(solve, keymask, kinit, target_keyhash, i);
 	}
 	for (int i = 0; i < num_threads; i++) t[i].join();
