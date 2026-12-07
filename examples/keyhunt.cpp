@@ -139,9 +139,15 @@ std::string thread_log(int thread_idx) {
 	std::stringstream s;
 
 	time_t t = time(NULL);
-	struct tm gm = *gmtime(&t);
+	struct tm gm;
 	std::array<char, 256> buff;
-	strftime(buff.data(), buff.size(), "%F %T", &gm);
+	// gmtime() returns a pointer to a shared static buffer and is not
+	// thread-safe; gmtime_r() writes into caller-provided storage.
+	if (gmtime_r(&t, &gm) != nullptr) {
+		strftime(buff.data(), buff.size(), "%F %T", &gm);
+	} else {
+		buff[0] = '\0';
+	}
 
 	s << "[" << buff.data() << "] "
 	  << "thread " << thread_idx << ": ";
