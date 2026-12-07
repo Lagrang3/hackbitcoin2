@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cstdint>
 #include <ctime>
@@ -128,7 +129,9 @@ void show_help() {
 }
 
 std::mutex write_solution;
-bool solution_found;
+// Read by every worker thread on every iteration and written by the thread
+// that finds the key, so it must be atomic (a plain bool is a data race / UB).
+std::atomic<bool> solution_found{false};
 seckey solution;
 size_t global_iteration;
 
@@ -194,7 +197,7 @@ void solve(seckey mask, seckey kinit, std::vector<unsigned char> target_keyhash,
 	get_seckey_and_pubkey(mask, kinit, k, pk);
 
 	for (size_t i = 0;; i++) {
-		if (solution_found) return;
+		if (solution_found.load(std::memory_order_relaxed)) return;
 
 		// new "random number"
 		if (i % suffle_step == 0 && i) {
@@ -233,7 +236,7 @@ void solve(seckey mask, seckey kinit, std::vector<unsigned char> target_keyhash,
 			std::lock_guard<std::mutex> guard(write_solution);
 			std::cout << thread_log(thread_idx) << "found key!\n";
 			solution = k;
-			solution_found = true;
+			solution_found.store(true, std::memory_order_relaxed);
 			return;
 		}
 	}
@@ -280,7 +283,7 @@ int main(int argc, char *argv[]) {
 	seckey keymask;
 	build_masks(keymask, npuzzle);
 
-	solution_found = false;
+	solution_found.store(false, std::memory_order_relaxed);
 	std::vector<std::thread> t(num_threads);
 	for (int i = 0; i < num_threads; i++) {
 		seckey kinit;  // initial key is different for every thread
