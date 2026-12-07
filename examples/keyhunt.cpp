@@ -20,9 +20,20 @@
 #include "uint256.h"
 #include "util/strencodings.h"
 
+// libsecp256k1 internal headers: used to batch-generate public keys with a
+// single field inversion per batch instead of one per key.
+extern "C" {
+#include "int128_impl.h"
+#include "field_impl.h"
+#include "group_impl.h"
+}
+
 secp256k1_context *ctx;
 
 typedef uint256 seckey;
+
+// Number of public keys generated per batch (one field inversion).
+static constexpr size_t BATCH = 1024;
 
 // Fill buf with len bytes from the kernel CSPRNG, retrying short reads and
 // EINTR.  Returns false on failure.
@@ -185,84 +196,150 @@ seckey apply_mask(seckey mask, seckey kinit) {
 	return k;
 }
 
-void get_seckey_and_pubkey(seckey mask, seckey kinit, seckey &k,
-			   secp256k1_pubkey &pk) {
-	k = apply_mask(mask, kinit);
-	if (!secp256k1_ec_pubkey_create(ctx, &pk, k.data())) abort();
+// Decode a 33-byte compressed public key into an affine curve point.
+// Returns 0 if the x coordinate is not a valid field element.
+static int kh_parse(secp256k1_ge *g, const unsigned char *p) {
+	secp256k1_fe x;
+	if (!secp256k1_fe_set_b32_limit(&x, p + 1)) return 0;
+	return secp256k1_ge_set_xo_var(g, &x, p[0] & 1);
 }
 
-bool k_in_range(seckey mask, seckey k){
-	seckey k2 = apply_mask(mask, k);
-	return k==k2;
+// Encode an affine curve point as a 33-byte compressed public key
+// (0x02/0x03 prefix from the parity of y, followed by x).
+static void kh_serialize(unsigned char *p, const secp256k1_ge *g) {
+	secp256k1_fe x = g->x, y = g->y;
+	secp256k1_fe_normalize_var(&x);
+	secp256k1_fe_normalize_var(&y);
+	p[0] = secp256k1_fe_is_odd(&y) ? 0x03 : 0x02;
+	secp256k1_fe_get_b32(p + 1, &x);
 }
 
-void solve(seckey mask, seckey kinit, std::vector<unsigned char> target_keyhash,
+// Generate n consecutive compressed public keys:
+//   out[33*j] = serialize(start + j*step)  for j = 0 .. n-1
+// and, if next33 is not null, the key after the batch in next33.
+// The points are accumulated in Jacobian coordinates and converted to affine
+// in one go, so the whole batch costs a single field inversion instead of one
+// inversion per key.  Returns 0 if a public key could not be parsed.
+static int kh_batch_points(const unsigned char *start33,
+			   const unsigned char *step33, size_t n,
+			   unsigned char *out, unsigned char *next33) {
+	secp256k1_ge g0, gstep;
+	if (n == 0) return 1;
+	if (!kh_parse(&g0, start33)) return 0;
+	if (!kh_parse(&gstep, step33)) return 0;
+
+	std::vector<secp256k1_gej> pts(n);
+	std::vector<secp256k1_ge> ge(n);
+
+	secp256k1_gej_set_ge(&pts[0], &g0);
+	for (size_t j = 1; j < n; j++)
+		secp256k1_gej_add_ge_var(&pts[j], &pts[j - 1], &gstep, nullptr);
+
+	secp256k1_ge_set_all_gej_var(ge.data(), pts.data(), n);
+
+	for (size_t j = 0; j < n; j++)
+		kh_serialize(out + 33 * j, &ge[j]);
+
+	if (next33) {
+		secp256k1_gej next;
+		secp256k1_ge gnext;
+		secp256k1_gej_add_ge_var(&next, &pts[n - 1], &gstep, nullptr);
+		secp256k1_ge_set_gej_var(&gnext, &next);
+		kh_serialize(next33, &gnext);
+	}
+	return 1;
+}
+
+// Serialize a public key to the 33-byte compressed form used for hashing.
+static void serialize_pubkey(const secp256k1_pubkey &pk,
+			     unsigned char out[33]) {
+	size_t len = 33;
+	secp256k1_ec_pubkey_serialize(ctx, out, &len, &pk,
+				      SECP256K1_EC_COMPRESSED);
+}
+
+// Scan the range [2^bits, 2^(bits+1)-1] starting from a random phase.
+// Public keys are produced BATCH at a time; a hit at batch index j means the
+// private key is k + j, where k is the key at the start of that batch.
+void solve(seckey mask, seckey kinit,
+	   std::vector<unsigned char> target_keyhash, int bits,
 	   int thread_idx) {
-	// {
-	// 	std::lock_guard<std::mutex> guard(write_solution);
-	// 	std::cout << "Initial seed: " << HexStr(kinit) << std::endl;
-	// }
+	seckey range_lo = mask;  // lower bound of the range, 2^bits
+	++range_lo;
+	seckey hi;
+	build_masks(hi, bits + 1);
 
-	seckey ZERO;
-	std::fill(ZERO.begin(), ZERO.end(), 0);
-	seckey ONE = ZERO;
-	++ONE;
+	// Random phase inside the range; the scan wraps to range_lo (not back to
+	// this phase), exactly like the per-key version did.
+	seckey k = apply_mask(mask, kinit);
 
-	seckey k;
+	// start33 = k*G
+	secp256k1_pubkey pk;
+	if (!secp256k1_ec_pubkey_create(ctx, &pk, k.data())) abort();
+	unsigned char start33[33];
+	serialize_pubkey(pk, start33);
 
+	// step33 = 1*G
+	seckey one;
+	std::fill(one.begin(), one.end(), 0);
+	one.data()[one.size() - 1] = 1;
+	if (!secp256k1_ec_pubkey_create(ctx, &pk, one.data())) abort();
+	unsigned char step33[33];
+	serialize_pubkey(pk, step33);
+
+	std::vector<unsigned char> out(BATCH * 33);
+	unsigned char next33[33];
 	std::array<unsigned char, 21> keyhash;
 	keyhash[0] = 0x00;
+	CHash160 hasher;
 
-	secp256k1_pubkey pk;
-	std::array<unsigned char, 33> compressed_pubkey;
-	size_t pubkey_len = compressed_pubkey.size();
 	const size_t log_step = 1000000;
-	const size_t suffle_step = log_step * 1000;
+	size_t local_count = 0;
+	size_t next_log = log_step;
 
-	get_seckey_and_pubkey(mask, kinit, k, pk);
+	while (!solution_found.load(std::memory_order_relaxed)) {
+		if (!kh_batch_points(start33, step33, BATCH, out.data(),
+				     next33))
+			abort();
 
-	for (size_t i = 0;; i++) {
-		if (solution_found.load(std::memory_order_relaxed)) return;
+		for (size_t j = 0; j < BATCH; j++) {
+			hasher.Reset()
+			    .Write(Span<const unsigned char>(out.data() + 33 * j,
+							     33))
+			    .Finalize(Span(keyhash.begin() + 1, keyhash.end()));
 
-		// new "random number"
-		if (i % suffle_step == 0 && i) {
-			CSHA256()
-			    .Write(kinit.data(), kinit.size())
-			    .Finalize(kinit.data());
-
-			get_seckey_and_pubkey(mask, kinit, k, pk);
-		} else {
-			++kinit;
-			++k;
-			if (!secp256k1_ec_pubkey_tweak_add(ctx, &pk, ONE.data()))
-				abort();
-
-			if (!k_in_range(mask, k)) {
-				get_seckey_and_pubkey(mask, kinit, k, pk);
+			if (khash_equal(keyhash, target_keyhash)) {
+				seckey found = k;
+				found += (int)j;
+				std::lock_guard<std::mutex> guard(write_solution);
+				std::cout << thread_log(thread_idx)
+					  << "found key!\n";
+				solution = found;
+				solution_found.store(true,
+						     std::memory_order_relaxed);
+				return;
 			}
 		}
 
-		if (i % log_step == 0 && i) {
+		k += (int)BATCH;
+		if (hi < k) {
+			// Wrap to the start of the range, like the original code.
+			k = range_lo;
+			if (!secp256k1_ec_pubkey_create(ctx, &pk, k.data()))
+				abort();
+			serialize_pubkey(pk, start33);
+		} else {
+			std::copy(next33, next33 + 33, start33);
+		}
+
+		local_count += BATCH;
+		if (local_count >= next_log) {
+			next_log += log_step;
 			std::lock_guard<std::mutex> guard(write_solution);
 			global_iteration++;
 			std::cout << thread_log(thread_idx) << "iteration "
 				  << global_iteration << "M, key " << HexStr(k)
 				  << std::endl;
-		}
-
-		secp256k1_ec_pubkey_serialize(ctx, compressed_pubkey.data(),
-					      &pubkey_len, &pk,
-					      SECP256K1_EC_COMPRESSED);
-		CHash160()
-		    .Write(compressed_pubkey)
-		    .Finalize(Span(keyhash.begin() + 1, keyhash.end()));
-
-		if (khash_equal(keyhash, target_keyhash)) {
-			std::lock_guard<std::mutex> guard(write_solution);
-			std::cout << thread_log(thread_idx) << "found key!\n";
-			solution = k;
-			solution_found.store(true, std::memory_order_relaxed);
-			return;
 		}
 	}
 }
@@ -334,7 +411,8 @@ int main(int argc, char *argv[]) {
 			for (int j = 0; j < i; j++) t[j].join();
 			return 1;
 		}
-		t[i] = std::thread(solve, keymask, kinit, target_keyhash, i);
+		t[i] = std::thread(solve, keymask, kinit, target_keyhash, npuzzle,
+				   i);
 	}
 	for (int i = 0; i < num_threads; i++) t[i].join();
 	if (!solution_found.load(std::memory_order_relaxed)) {
