@@ -259,21 +259,34 @@ int main(int argc, char *argv[]) {
 		return 1;
 	}
 
-	if (argc < 2) {
+	if (argc < 2 || argc > 3) {
 		show_help();
 		return 1;
 	}
-	int num_threads = 1;
-	int npuzzle = std::atoi(argv[1]);
+
 	auto puzzle = read_puzzle("puzzle.txt");
-	std::string target_address = puzzle[npuzzle];
-
-	if (argc == 3) num_threads = std::atoi(argv[2]);
-
-	if (argc > 3) {
-		show_help();
+	if (puzzle.empty()) {
+		std::cerr << "panic: could not read puzzle.txt" << std::endl;
 		return 1;
 	}
+
+	int32_t npuzzle;
+	if (!ParseInt32(argv[1], &npuzzle) || npuzzle < 0 ||
+	    static_cast<size_t>(npuzzle) >= puzzle.size()) {
+		std::cerr << "panic: puzzle index must be an integer in range 0.."
+			  << puzzle.size() - 1 << std::endl;
+		return 1;
+	}
+
+	int32_t num_threads = 1;
+	if (argc == 3 &&
+	    (!ParseInt32(argv[2], &num_threads) || num_threads < 1)) {
+		std::cerr << "panic: num_threads must be a positive integer"
+			  << std::endl;
+		return 1;
+	}
+
+	std::string target_address = puzzle[npuzzle];
 
 	std::cout << "solving puzzle: " << target_address << "\n"
 		  << "num bits: " << npuzzle << std::endl;
