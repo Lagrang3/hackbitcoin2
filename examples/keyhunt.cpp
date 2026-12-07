@@ -336,6 +336,10 @@ int main(int argc, char *argv[]) {
 		t[i] = std::thread(solve, keymask, kinit, target_keyhash, i);
 	}
 	for (int i = 0; i < num_threads; i++) t[i].join();
+	if (!solution_found.load(std::memory_order_relaxed)) {
+		std::cerr << "panic: no solution found" << std::endl;
+		return 1;
+	}
 	describe_key(solution);
 	return 0;
 }
